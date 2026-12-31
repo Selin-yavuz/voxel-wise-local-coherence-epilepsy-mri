@@ -27,10 +27,17 @@ class DicomTreeConverter:
     def take_folder_list(self, folder_path: str | Path) -> list[str]:
         folder_path = str(folder_path)
         folder_list = os.listdir(folder_path)
-        folder_list = [f for f in folder_list if os.path.isdir(os.path.join(folder_path, f))]
+        folder_list = [
+            f for f in folder_list if os.path.isdir(os.path.join(folder_path, f))
+        ]
         return folder_list
 
-    def transform_files(self, origin_folder: str | Path, target_folder: str | Path, print_skips: bool = False) -> None:
+    def transform_files(
+        self,
+        origin_folder: str | Path,
+        target_folder: str | Path,
+        print_skips: bool = False,
+    ) -> None:
         origin_folder = str(origin_folder)
         target_folder = str(target_folder)
 
@@ -48,7 +55,9 @@ class DicomTreeConverter:
             else:
                 create_folder(target_path)
 
-                if any(f.endswith((".nii", ".nii.gz")) for f in os.listdir(target_path)):
+                if any(
+                    f.endswith((".nii", ".nii.gz")) for f in os.listdir(target_path)
+                ):
                     if print_skips:
                         print(f"Skipping (already converted): {target_path}")
                     continue
@@ -58,9 +67,9 @@ class DicomTreeConverter:
 
 @dataclass(frozen=True)
 class CaseIdMap:
-    cohort: str          # patients / controls
-    original_case: str   # original folder name under dicom_data/{cohort}/
-    case_id: str         # P001 / C001
+    cohort: str  # patients / controls
+    original_case: str  # original folder name under dicom_data/{cohort}/
+    case_id: str  # P001 / C001
 
 
 def build_case_id_map(dicom_root: Path, cohorts: Iterable[str]) -> list[CaseIdMap]:
@@ -81,7 +90,9 @@ def build_case_id_map(dicom_root: Path, cohorts: Iterable[str]) -> list[CaseIdMa
 
         prefix = "P" if cohort.lower().startswith("p") else "C"
         for i, case in enumerate(case_folders, start=1):
-            out.append(CaseIdMap(cohort=cohort, original_case=case, case_id=f"{prefix}{i:03d}"))
+            out.append(
+                CaseIdMap(cohort=cohort, original_case=case, case_id=f"{prefix}{i:03d}")
+            )
 
     return out
 
@@ -117,17 +128,30 @@ def copy_to_ordered_data(
             if not src_dir.exists():
                 continue
 
-            # pick first nifti file in that folder (your old code effectively did this)
-            nii_files = sorted(list(src_dir.glob("*.nii")) + list(src_dir.glob("*.nii.gz")))
+            # Require one unambiguous series per case and sequence.
+            nii_files = sorted(
+                list(src_dir.glob("*.nii")) + list(src_dir.glob("*.nii.gz"))
+            )
             if not nii_files:
-                continue
+                raise ValueError(f"No converted image in {src_dir}")
+            if len(nii_files) != 1:
+                raise ValueError(f"Expected one NIfTI in {src_dir}")
 
             src = nii_files[0]
             dst_dir = ordered_root / cohort / seq
             dst_dir.mkdir(parents=True, exist_ok=True)
-            dst = dst_dir / (case_id + (".nii.gz" if src.suffixes[-2:] == [".nii", ".gz"] else src.suffix))
+            dst = dst_dir / (
+                case_id
+                + (".nii.gz" if src.suffixes[-2:] == [".nii", ".gz"] else src.suffix)
+            )
 
             if dst.exists():
+                import filecmp
+
+                if not filecmp.cmp(src, dst, shallow=False):
+                    raise ValueError(
+                        f"Existing scan differs: {dst}. Use a clean data directory."
+                    )
                 continue
 
             # copy bytes
@@ -193,11 +217,15 @@ def extract_dicom_metadata_table(
             except Exception:
                 continue
 
-            row = {"cohort": cohort, "original_case": orig_case, "case_id": case_id, "sequence": seq}
+            row = {
+                "cohort": cohort,
+                "original_case": orig_case,
+                "case_id": case_id,
+                "sequence": seq,
+            }
             for out_name, dicom_tag in tags:
                 val = getattr(ds, dicom_tag, None)
                 row[out_name] = str(val) if val is not None else ""
             rows.append(row)
 
     return pd.DataFrame(rows)
-

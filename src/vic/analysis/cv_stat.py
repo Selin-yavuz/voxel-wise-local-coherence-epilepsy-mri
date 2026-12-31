@@ -23,7 +23,7 @@ def run_cv_on_scores(
     for spec_min in spec_min_list:
         for k in np.unique(folds):
             train_mask = folds != k
-            test_mask  = folds == k
+            test_mask = folds == k
 
             y_tr = labels[train_mask]
             s_tr = scores[train_mask]
@@ -39,9 +39,9 @@ def run_cv_on_scores(
                 passed_auc = auc_tr >= auc_min
 
             thr_star = np.nan
-            thr_min  = np.nan
-            thr_max  = np.nan
-            n_ok     = 0
+            thr_min = np.nan
+            thr_max = np.nan
+            n_ok = 0
 
             sens_te = np.nan
             spec_te = np.nan
@@ -69,10 +69,10 @@ def run_cv_on_scores(
 
                 if len(ok) > 0:
                     passed_threshold = True
-                    thr_star = ok[0][0]   # smallest threshold meeting constraint
-                    thr_min  = ok[0][0]
-                    thr_max  = ok[-1][0]
-                    n_ok     = len(ok)
+                    thr_star = ok[0][0]  # smallest threshold meeting constraint
+                    thr_min = ok[0][0]
+                    thr_max = ok[-1][0]
+                    n_ok = len(ok)
 
                     y_pred_te = (s_te >= thr_star).astype(int)
                     tp = int(((y_te == 1) & (y_pred_te == 1)).sum())
@@ -83,21 +83,26 @@ def run_cv_on_scores(
                     sens_te = tp / (tp + fn) if (tp + fn) else 0.0
                     spec_te = tn / (tn + fp) if (tn + fp) else 0.0
 
-            rows.append({
-                "spec_min": spec_min,
-                "model_id": model_id,
-                "fold": int(k),
-                "auc_train": auc_tr,
-                "passed_auc": bool(passed_auc),
-                "passed_threshold": bool(passed_threshold),
-                "thr_star": thr_star,
-                "thr_min": thr_min,
-                "thr_max": thr_max,
-                "n_ok_thresholds": int(n_ok),
-                "sens_test": sens_te,
-                "spec_test": spec_te,
-                "tp": tp, "fp": fp, "tn": tn, "fn": fn,
-            })
+            rows.append(
+                {
+                    "spec_min": spec_min,
+                    "model_id": model_id,
+                    "fold": int(k),
+                    "auc_train": auc_tr,
+                    "passed_auc": bool(passed_auc),
+                    "passed_threshold": bool(passed_threshold),
+                    "thr_star": thr_star,
+                    "thr_min": thr_min,
+                    "thr_max": thr_max,
+                    "n_ok_thresholds": int(n_ok),
+                    "sens_test": sens_te,
+                    "spec_test": spec_te,
+                    "tp": tp,
+                    "fp": fp,
+                    "tn": tn,
+                    "fn": fn,
+                }
+            )
 
     return rows
 
@@ -115,7 +120,16 @@ def summarize_cv_results(
     df_summary = (
         df_folds[pass_mask]
         .groupby(
-            ["spec_min", "sequence", "shape", "primary_rate", "secondary_rate", "step", "power", "model_id"]
+            [
+                "spec_min",
+                "sequence",
+                "shape",
+                "primary_rate",
+                "secondary_rate",
+                "step",
+                "power",
+                "model_id",
+            ]
         )
         .agg(
             n_folds_passed=("fold", "nunique"),
@@ -137,8 +151,8 @@ def summarize_cv_results(
 
     # 2) quality gate (paper-ready)
     df_summary = df_summary[
-        (df_summary["spec_mean"] >= spec_target) &
-        (df_summary["sens_mean"] >= sens_target)
+        (df_summary["spec_mean"] >= spec_target)
+        & (df_summary["sens_mean"] >= sens_target)
     ].copy()
 
     if df_summary.empty:
@@ -146,12 +160,21 @@ def summarize_cv_results(
 
     # 3) keep only one power per identical config
     if dedup_by_power:
-        key_cols = ["spec_min", "sequence", "shape", "primary_rate", "secondary_rate", "step"]
+        key_cols = [
+            "spec_min",
+            "sequence",
+            "shape",
+            "primary_rate",
+            "secondary_rate",
+            "step",
+        ]
 
         df_summary = df_summary.sort_values(
             by=["sens_mean", "spec_mean", "auc_train_mean", "power"],
             ascending=[False, False, False, True],
         )
-        df_summary = df_summary.drop_duplicates(subset=key_cols, keep="first").reset_index(drop=True)
+        df_summary = df_summary.drop_duplicates(
+            subset=key_cols, keep="first"
+        ).reset_index(drop=True)
 
     return df_summary

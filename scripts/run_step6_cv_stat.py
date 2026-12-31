@@ -1,5 +1,3 @@
-
-
 from __future__ import annotations
 
 import argparse
@@ -23,7 +21,16 @@ def summarize_selected_curve_results(
     df_summary = (
         df_folds[pass_mask]
         .groupby(
-            ["spec_min", "sequence", "shape", "primary_rate", "secondary_rate", "step", "power", "model_id"]
+            [
+                "spec_min",
+                "sequence",
+                "shape",
+                "primary_rate",
+                "secondary_rate",
+                "step",
+                "power",
+                "model_id",
+            ]
         )
         .agg(
             n_folds_passed=("fold", "nunique"),
@@ -81,7 +88,7 @@ def main() -> None:
         type=float,
         default=0.0,
         help="Additional minimum TEST specificity requirement. "
-             "Use 0.0 to enforce only spec_min on test.",
+        "Use 0.0 for no test specificity cutoff.",
     )
     ap.add_argument(
         "--sens-target",
@@ -127,12 +134,68 @@ def main() -> None:
     df_cv = pd.read_excel(labels_path)
 
     # merge: adds label and fold
-    df = df_scores.merge(df_cv[["case_id", "label", "fold", "cohort"]], on="case_id", how="inner")
+    if df_cv.case_id.duplicated().any() or set(df_scores.case_id) != set(df_cv.case_id):
+        ap.error("Subject roster does not match scores. Recheck steps 3–5.")
+    df = df_scores.merge(
+        df_cv[["case_id", "label", "fold", "cohort"]],
+        on=["case_id", "cohort"],
+        how="left",
+        validate="many_to_one",
+    )
+    if df[["label", "fold", "MRC_value"]].isna().any().any():
+        ap.error("Missing cohort match, fold or score.")
+    if df.duplicated(
+        [
+            "case_id",
+            "sequence",
+            "shape",
+            "primary_rate",
+            "secondary_rate",
+            "step",
+            "power",
+        ]
+    ).any():
+        ap.error("Duplicate case/configuration. Rebuild the MRC files.")
+    if not df.label.eq(df.cohort.map({"patients": 1, "controls": 0})).all():
+        ap.error("Invalid cohort labels.")
+    if df_cv.fold.nunique() < args.min_folds_passed:
+        ap.error("Too few folds for the requested selection rule.")
+    for sequence, group in df.groupby("sequence"):
+        by_fold = group.groupby("fold").label.nunique()
+        if len(by_fold) != df_cv.fold.nunique() or (by_fold < 2).any():
+            ap.error(f"{sequence}: need both classes in every test fold.")
 
+    keys = ["sequence", "shape", "primary_rate", "secondary_rate", "step", "power"]
+    counts = df.groupby(keys).size()
+    expected = (
+        df.groupby("sequence").case_id.nunique().reindex(counts.index, level="sequence")
+    )
+    if not counts.eq(expected).all():
+        ap.error("Incomplete configuration coverage within a sequence.")
+    if not args.spec_min or any(
+        not 0 <= t <= 1
+        for t in args.spec_min
+        + args.spec_range_for_selected
+        + [args.auc_min, args.sens_target, args.spec_target]
+    ):
+        ap.error("Probabilities must lie between 0 and 1.")
+    if (
+        len(set(args.spec_min)) != len(args.spec_min)
+        or not 1 <= args.min_folds_passed
+        or not 1 <= args.top_k
+    ):
+        ap.error("Expected distinct thresholds and positive fold/rank counts.")
     # Cache grouped data so we can reuse it in Stage 2
     grouped_data: dict[str, dict] = {}
 
-    group_cols = ["sequence", "shape", "primary_rate", "secondary_rate", "step", "power"]
+    group_cols = [
+        "sequence",
+        "shape",
+        "primary_rate",
+        "secondary_rate",
+        "step",
+        "power",
+    ]
 
     for (sequence, shape, pr, sr, step, power), g in df.groupby(group_cols):
         model_id = f"{sequence}|{shape}|PR{pr}|SR{sr}|STEP{step}|PW{power}"
@@ -151,6 +214,7 @@ def main() -> None:
 
     # ------------------------------------------------------------------
     # Stage 1: strict selection across all models
+    prefix = paths.resolve_output_path(args.out_prefix)
     # ------------------------------------------------------------------
     fold_rows: list[dict] = []
 
@@ -179,11 +243,11 @@ def main() -> None:
 
     df_folds = pd.DataFrame(fold_rows)
 
-    fold_path = paths.resolve_output_path(f"{args.out_prefix}_fold_level.csv")
+    fold_path = (prefix.parent / f"{prefix.name}_fold_level.csv").resolve()
     fold_path.parent.mkdir(parents=True, exist_ok=True)
     df_folds.to_csv(fold_path, index=False)
 
-    # Significant models under strict selection rule
+    # Retained configurations under strict selection rule
     df_sig = summarize_cv_results(
         df_folds,
         min_folds_passed=int(args.min_folds_passed),
@@ -192,7 +256,7 @@ def main() -> None:
         dedup_by_power=(not args.no_dedup_power),
     )
 
-    sig_path = paths.resolve_output_path(f"{args.out_prefix}_significant.csv")
+    sig_path = (prefix.parent / f"{prefix.name}_significant.csv").resolve()
     df_sig.to_csv(sig_path, index=False)
 
     # Top-K selected models
@@ -205,7 +269,7 @@ def main() -> None:
         .copy()
     )
 
-    top_path = paths.resolve_output_path(f"{args.out_prefix}_top{int(args.top_k)}.csv")
+    top_path = (prefix.parent / f"{prefix.name}_top{int(args.top_k)}.csv").resolve()
     df_top.to_csv(top_path, index=False)
 
     selected_model_ids = df_top["model_id"].tolist()
@@ -240,9 +304,11 @@ def main() -> None:
             )
         selected_fold_rows.extend(rows)
 
-    df_selected_folds = pd.DataFrame(selected_fold_rows)
+    df_selected_folds = pd.DataFrame(selected_fold_rows, columns=df_folds.columns)
 
-    selected_fold_path = paths.resolve_output_path(f"{args.out_prefix}_selected_curve_fold_level.csv")
+    selected_fold_path = (
+        prefix.parent / f"{prefix.name}_selected_curve_fold_level.csv"
+    ).resolve()
     df_selected_folds.to_csv(selected_fold_path, index=False)
 
     df_selected_summary = summarize_selected_curve_results(
@@ -250,7 +316,9 @@ def main() -> None:
         min_folds_passed=int(args.min_folds_passed),
     )
 
-    selected_summary_path = paths.resolve_output_path(f"{args.out_prefix}_selected_curve_summary.csv")
+    selected_summary_path = (
+        prefix.parent / f"{prefix.name}_selected_curve_summary.csv"
+    ).resolve()
     df_selected_summary.to_csv(selected_summary_path, index=False)
 
     print("Saved:")
@@ -260,7 +328,7 @@ def main() -> None:
     print(f" - {selected_fold_path}")
     print(f" - {selected_summary_path}")
     print(f"Total fold rows (strict selection stage): {len(df_folds)}")
-    print(f"Significant models (strict selection stage): {len(df_sig)}")
+    print(f"Retained configurations (strict selection stage): {len(df_sig)}")
     print(f"Selected top models: {len(df_top)}")
     print(f"Selected-curve fold rows: {len(df_selected_folds)}")
     print(f"Selected-curve summary rows: {len(df_selected_summary)}")

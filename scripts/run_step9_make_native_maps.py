@@ -30,9 +30,9 @@ def main() -> None:
     ap.add_argument("--sequence", type=str, default="t1_tra")
     ap.add_argument("--shape", type=str, default="circle")
     ap.add_argument("--primary-rate", type=int, default=3)
-    ap.add_argument("--secondary-rate", type=int, default=7)
-    ap.add_argument("--power", type=int, default=1)
-    ap.add_argument("--steps", nargs="+", type=int, default=[3, 4, 5])
+    ap.add_argument("--secondary-rate", type=int, default=3)
+    ap.add_argument("--power", type=int, default=2)
+    ap.add_argument("--steps", nargs="+", type=int, default=[1])
 
     ap.add_argument(
         "--threshold",
@@ -96,7 +96,7 @@ def main() -> None:
     if args.threshold is not None:
         thresholds = {step: float(args.threshold) for step in steps}
     else:
-        threshold_csv = paths.resolve_existing_output_or_repo_path(args.threshold_csv)
+        threshold_csv = paths.resolve_output_path(args.threshold_csv)
         thresholds = load_thresholds_from_summary(
             threshold_csv,
             sequence=args.sequence,
@@ -117,7 +117,9 @@ def main() -> None:
 
     wanted_case_ids = set(args.case_ids) if args.case_ids else None
     if wanted_case_ids is not None:
-        pairs = [p for p in pairs if case_id_from_path(p.original_path) in wanted_case_ids]
+        pairs = [
+            p for p in pairs if case_id_from_path(p.original_path) in wanted_case_ids
+        ]
 
     if args.limit is not None:
         pairs = pairs[: int(args.limit)]

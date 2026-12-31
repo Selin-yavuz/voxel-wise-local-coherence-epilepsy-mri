@@ -5,13 +5,14 @@ from pathlib import Path
 from typing import Iterable
 
 import matplotlib
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import nibabel as nib
 import numpy as np
 import pandas as pd
 
-from vic.feature_extraction import Feature_Extraction, rescale
+from vic.feature_extraction import Feature_Extraction, reshape_arr
 
 
 @dataclass(frozen=True)
@@ -61,83 +62,23 @@ class NativeMapResult:
     mean_threshold_coherence_score: float
 
 
-def reshape_arr_with_meta(img_arr: np.ndarray) -> tuple[np.ndarray, ReshapeMeta]:
-    original_shape = tuple(int(v) for v in img_arr.shape)
-    img_shape = np.array(img_arr.shape)
-    x, y, z = int(img_shape[0]), int(img_shape[1]), int(img_shape[2])
-
-    min_slice = int(np.argmin(img_shape))
-
-    img_shape[0] = img_shape[min_slice]
-    img_shape[min_slice] = x
-    if min_slice == 2:
-        img_shape[1], img_shape[2] = x, y
-
-    reoriented_shape = tuple(int(v) for v in img_shape)
-    new_arr = np.zeros(reoriented_shape, dtype=float)
-
-    for i in range(reoriented_shape[0]):
-        if min_slice == 0:
-            new_arr[i, :, :] = img_arr[i, :, :]
-        elif min_slice == 1:
-            new_arr[i, :, :] = img_arr[:, i, :]
-        else:
-            new_arr[i, :, :] = img_arr[:, :, i]
-
-    arr_shape = new_arr.shape
-    min0 = arr_shape[0]
-    min1 = arr_shape[1]
-    min2 = arr_shape[2]
-    max0 = 0
-    max1 = 0
-    max2 = 0
-
-    arr_0 = np.zeros((arr_shape[1], arr_shape[2]))
-    for i in range(arr_shape[0]):
-        min0 = i
-        if new_arr[i, :, :].any() != arr_0.any():
-            break
-    for i in reversed(range(arr_shape[0])):
-        max0 = i
-        if new_arr[i, :, :].any() != arr_0.any():
-            break
-
-    arr_1 = np.zeros((arr_shape[0], arr_shape[2]))
-    for i in range(arr_shape[1]):
-        min1 = i
-        if new_arr[:, i, :].any() != arr_1.any():
-            break
-    for i in reversed(range(arr_shape[1])):
-        max1 = i
-        if new_arr[:, i, :].any() != arr_1.any():
-            break
-
-    arr_2 = np.zeros((arr_shape[0], arr_shape[1]))
-    for i in range(arr_shape[2]):
-        min2 = i
-        if new_arr[:, :, i].any() != arr_2.any():
-            break
-    for i in reversed(range(arr_shape[2])):
-        max2 = i
-        if new_arr[:, :, i].any() != arr_2.any():
-            break
-
-    cropped = new_arr[min0:max0 + 1, min1:max1 + 1, min2:max2 + 1]
-    meta = ReshapeMeta(
-        original_shape=original_shape,
-        reoriented_shape=reoriented_shape,
-        crop_offsets=(int(min0), int(min1), int(min2)),
-        min_slice=int(min_slice),
+def reshape_arr_with_meta(img_arr):
+    cropped, offsets = reshape_arr(img_arr)
+    axis = int(np.argmin(img_arr.shape))
+    return cropped, ReshapeMeta(
+        img_arr.shape, np.moveaxis(img_arr, axis, 0).shape, tuple(offsets), axis
     )
-    return cropped, meta
 
 
 class FeatureExtractionWithNativeMap(Feature_Extraction):
-    def preprocessing_data(self) -> np.ndarray:
-        data, self.reshape_meta = reshape_arr_with_meta(self.strp_data)
-        data = rescale(data)
-        data[data == 0] = np.nan
-        del self.org_data, self.strp_data
+    def preprocessing_data(self):
+        shape = self.strp_data.shape
+        axis = int(np.argmin(shape))
+        moved = np.moveaxis(self.strp_data, axis, 0).shape
+        data = super().preprocessing_data()
+        self.reshape_meta = ReshapeMeta(
+            shape, moved, tuple(self.eliminated_coordinates_number), axis
+        )
         return data
 
     def get_rate_map(self, rate_id: int) -> np.ndarray:
@@ -155,13 +96,13 @@ class FeatureExtractionWithNativeMap(Feature_Extraction):
 
     def rate_map_to_native_space(self, rate_map: np.ndarray) -> np.ndarray:
         meta: ReshapeMeta = self.reshape_meta
-        full = np.full(meta.reoriented_shape, np.nan, dtype=np.float32)
+        full = np.full(meta.reoriented_shape, np.nan, dtype=np.float64)
 
         off0, off1, off2 = meta.crop_offsets
         end0 = off0 + rate_map.shape[0]
         end1 = off1 + rate_map.shape[1]
         end2 = off2 + rate_map.shape[2]
-        full[off0:end0, off1:end1, off2:end2] = rate_map.astype(np.float32)
+        full[off0:end0, off1:end1, off2:end2] = rate_map.astype(np.float64)
 
         if meta.min_slice == 0:
             native = full
@@ -177,7 +118,7 @@ class FeatureExtractionWithNativeMap(Feature_Extraction):
                 f"Native map shape mismatch: got {native.shape}, "
                 f"expected {meta.original_shape}"
             )
-        return native.astype(np.float32)
+        return native.astype(np.float64)
 
 
 def compute_native_coherence_map(
@@ -214,11 +155,11 @@ def save_coherence_nifti(
 ) -> Path:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     img = nib.Nifti1Image(
-        coherence_map.astype(np.float32),
+        coherence_map.astype(np.float64),
         reference_img.affine,
         reference_img.header,
     )
-    img.set_data_dtype(np.float32)
+    img.set_data_dtype(np.float64)
     nib.save(img, str(out_path))
     return out_path
 
@@ -231,7 +172,9 @@ def save_mask_nifti(
     out_path: Path,
 ) -> Path:
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    mask = (np.isfinite(coherence_map) & (coherence_map >= float(threshold))).astype(np.uint8)
+    mask = (np.isfinite(coherence_map) & (coherence_map >= float(threshold))).astype(
+        np.uint8
+    )
     img = nib.Nifti1Image(mask, reference_img.affine, reference_img.header)
     img.set_data_dtype(np.uint8)
     nib.save(img, str(out_path))
@@ -415,7 +358,9 @@ def make_native_maps_for_case(
         overlay_paths=overlay_paths,
         n_finite_voxels=int(finite_mask.sum()),
         n_threshold_voxels=int(threshold_mask.sum()),
-        max_coherence_score=float(np.nanmax(finite_scores)) if finite_scores.size else np.nan,
+        max_coherence_score=(
+            float(np.nanmax(finite_scores)) if finite_scores.size else np.nan
+        ),
         mean_threshold_coherence_score=(
             float(np.nanmean(scores_above)) if scores_above.size else np.nan
         ),
@@ -444,7 +389,9 @@ def load_thresholds_from_summary(
     }
     missing = required_cols - set(df.columns)
     if missing:
-        raise ValueError(f"Missing required columns in threshold CSV: {sorted(missing)}")
+        raise ValueError(
+            f"Missing required columns in threshold CSV: {sorted(missing)}"
+        )
 
     wanted_steps = {int(s) for s in steps}
     sub = df[
@@ -457,13 +404,17 @@ def load_thresholds_from_summary(
     ].copy()
 
     if sub.empty:
-        raise ValueError("No matching threshold rows found for the requested model family.")
+        raise ValueError(
+            "No matching threshold rows found for the requested model family."
+        )
 
     found_steps = set(sub["step"].astype(int).tolist())
     missing_steps = sorted(wanted_steps - found_steps)
     if missing_steps:
         raise ValueError(f"Threshold rows missing for steps: {missing_steps}")
 
+    if sub.step.duplicated().any():
+        raise ValueError("Multiple thresholds for a single step.")
     if sub["thr_star_mean"].isna().any():
         bad_steps = sub.loc[sub["thr_star_mean"].isna(), "step"].astype(int).tolist()
         raise ValueError(f"thr_star_mean contains NaN for steps: {bad_steps}")

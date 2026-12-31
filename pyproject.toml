@@ -1,34 +1,26 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "vic-epilepsy"
-version = "0.1.0"
-description = "VIC/MRC MRI analysis pipeline for epilepsy research"
+name = "vic"
+version = "3.0.0"
 readme = "README.md"
+license = {file = "LICENSE"}
+description = "Voxel-wise local coherence analysis for MRI research"
 requires-python = ">=3.10"
 dependencies = [
-  "dicom2nifti>=2.4",
-  "matplotlib>=3.8",
-  "nibabel>=5.2",
-  "numpy>=1.26",
-  "openpyxl>=3.1",
-  "pandas>=2.1",
-  "pydicom>=2.4",
-  "PyYAML>=6.0",
-  "scikit-learn>=1.3",
-  "tables>=3.9",
+  "numpy>=1.26,<2", "pandas>=2.2,<3", "scikit-learn>=1.5,<2",
+  "nibabel>=5.2,<6", "PyYAML>=6", "tables>=3.9", "matplotlib>=3.8",
+  "openpyxl>=3.1", "dicom2nifti>=2.5", "pydicom>=2.4"
 ]
 
 [project.optional-dependencies]
-dev = [
-  "pytest>=8.0",
-]
+dev = ["pytest>=7"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
 pythonpath = ["src"]
+testpaths = ["tests"]

@@ -35,4 +35,3 @@ def test_rate_map_to_native_space_inverts_min_slice_2_orientation() -> None:
     assert np.isfinite(native[:, :, 2]).all()
     assert np.isnan(native[:, :, 0]).all()
     assert np.isnan(native[:, :, 3]).all()
-

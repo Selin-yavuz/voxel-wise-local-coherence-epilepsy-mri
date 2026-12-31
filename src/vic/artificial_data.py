@@ -69,7 +69,9 @@ def create_artificial_focus_dataset(
 
     for data_kind in data_kinds:
         for cohort, include_focus in (("controls", False), ("patients", True)):
-            volume = create_artificial_focus_volume(spec=spec, include_focus=include_focus)
+            volume = create_artificial_focus_volume(
+                spec=spec, include_focus=include_focus
+            )
             for sequence in spec.sequences:
                 for case_idx in range(1, spec.n_cases_per_cohort + 1):
                     path = (

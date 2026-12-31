@@ -19,8 +19,12 @@ def test_create_artificial_focus_dataset_writes_expected_nifti_tree(tmp_path) ->
     assert metadata["n_files"] == 8
     assert (tmp_path / "ordered_data" / "patients" / "t2_tra" / "case1.nii.gz").exists()
     assert (tmp_path / "ordered_data" / "controls" / "t2_tra" / "case1.nii.gz").exists()
-    assert (tmp_path / "stripped_data" / "patients" / "t2_tra" / "case1.nii.gz").exists()
-    assert (tmp_path / "stripped_data" / "controls" / "t2_tra" / "case1.nii.gz").exists()
+    assert (
+        tmp_path / "stripped_data" / "patients" / "t2_tra" / "case1.nii.gz"
+    ).exists()
+    assert (
+        tmp_path / "stripped_data" / "controls" / "t2_tra" / "case1.nii.gz"
+    ).exists()
 
 
 def test_artificial_patient_focus_is_highest_score_voxel(tmp_path) -> None:

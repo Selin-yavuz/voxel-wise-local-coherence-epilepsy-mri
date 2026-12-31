@@ -15,7 +15,9 @@ class MRCRecordFile:
     csv_path: Path
 
 
-def discover_mrc_csvs(mrc_results_dir: Path, cohorts: Iterable[str], sequences: Iterable[str]) -> list[MRCRecordFile]:
+def discover_mrc_csvs(
+    mrc_results_dir: Path, cohorts: Iterable[str], sequences: Iterable[str]
+) -> list[MRCRecordFile]:
     """
     Expected:
       mrc_results_dir/{cohort}/{sequence}/{case}_MRC.csv
@@ -30,9 +32,45 @@ def discover_mrc_csvs(mrc_results_dir: Path, cohorts: Iterable[str], sequences: 
                 continue
             for csv_path in sorted(seq_dir.glob("*_MRC.csv")):
                 case_id = csv_path.name.replace("_MRC.csv", "")
-                out.append(MRCRecordFile(cohort=cohort, sequence=seq, case_id=case_id, csv_path=csv_path))
+                out.append(
+                    MRCRecordFile(
+                        cohort=cohort, sequence=seq, case_id=case_id, csv_path=csv_path
+                    )
+                )
 
     return out
+
+
+def verify_score_sources(records, cfg):
+    """Reject mixed scoring versions, edited CSVs and incompatible grids."""
+    import hashlib
+    import json
+
+    scoring = hashlib.sha256(
+        Path(__file__).with_name("feature_extraction.py").read_bytes()
+    ).hexdigest()
+    grids = set()
+    for rec in records:
+        path = rec.csv_path
+        sidecar = path.with_suffix(".json")
+        if not sidecar.is_file():
+            raise ValueError(
+                f"{path.name}: missing provenance. Run step 4 in a fresh directory."
+            )
+        meta = json.loads(sidecar.read_text())
+        if (
+            meta.get("scoring") != scoring
+            or meta.get("config") != vars(cfg)
+            or meta.get("csv") != hashlib.sha256(path.read_bytes()).hexdigest()
+        ):
+            raise ValueError(
+                f"{path.name}: scoring code, settings or CSV changed. Repeat step 4."
+            )
+        grids.add((tuple(meta["shapes"]), meta["primary"], meta["secondary"]))
+    if len(grids) > 1:
+        raise ValueError(
+            "Mixed configuration grids. Repeat step 4 in a clean output directory."
+        )
 
 
 def load_one_csv(rec: MRCRecordFile) -> pd.DataFrame:
@@ -80,4 +118,3 @@ def write_h5_tables(
         for (cohort, sequence), sub in df.groupby(["cohort", "sequence"], sort=False):
             key = f"{key_by_group_prefix}/{cohort}/{sequence}"
             store.put(key, sub, format="table", data_columns=True)
-

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+from vic.paths import VICPaths
 
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -25,13 +26,17 @@ def main() -> None:
     ap.add_argument(
         "--input",
         type=str,
-        default="outputs/tables/focus_t1_tra_circle_PR3_SR7_PW1_summary.csv",
+        default=str(
+            VICPaths.from_env().outputs_dir / "tables/focus_threshold_sweep_summary.csv"
+        ),
         help="Input summary CSV from focused threshold sweep.",
     )
     ap.add_argument(
         "--output",
         type=str,
-        default="outputs/figures/focus_threshold_sweep.png",
+        default=str(
+            VICPaths.from_env().outputs_dir / "figures/focus_threshold_sweep.png"
+        ),
         help="Output figure path.",
     )
     ap.add_argument(
@@ -137,7 +142,7 @@ def main() -> None:
         color = cmap(i % 10)
         step_label = build_step_label(step)
 
-        line_spec, = plt.plot(
+        (line_spec,) = plt.plot(
             sub["threshold"],
             sub["spec_test_mean"],
             linestyle="-",
@@ -149,7 +154,7 @@ def main() -> None:
             label=f"{step_label} specificity",
         )
 
-        line_sens, = plt.plot(
+        (line_sens,) = plt.plot(
             sub["threshold"],
             sub["sens_test_mean"],
             linestyle=":",
@@ -162,9 +167,7 @@ def main() -> None:
         )
 
         legend_handles.extend([line_spec, line_sens])
-        legend_labels.extend(
-            [f"{step_label} specificity", f"{step_label} sensitivity"]
-        )
+        legend_labels.extend([f"{step_label} specificity", f"{step_label} sensitivity"])
 
         if args.show_train:
             plt.plot(

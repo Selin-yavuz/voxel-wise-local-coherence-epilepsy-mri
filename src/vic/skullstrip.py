@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shlex
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
@@ -10,8 +11,19 @@ class SkullstripCommand:
     input_path: Path
     output_path: Path
 
-    def to_shell(self, tool: str = "mri_synthstrip", extra_args: str = "--no-csf") -> str:
-        return f'{tool} -i "{self.input_path}" -o "{self.output_path}" {extra_args}'.strip()
+    def to_shell(
+        self, tool: str = "mri_synthstrip", extra_args: str = "--no-csf"
+    ) -> str:
+        return shlex.join(
+            [
+                tool,
+                "-i",
+                str(self.input_path),
+                "-o",
+                str(self.output_path),
+                *shlex.split(extra_args),
+            ]
+        )
 
 
 def find_ordered_niftis(
@@ -71,4 +83,3 @@ def write_shell_script(
         f.write("#!/usr/bin/env bash\nset -euo pipefail\n\n")
         for cmd in commands:
             f.write(cmd.to_shell(tool=tool, extra_args=extra_args) + "\n")
-

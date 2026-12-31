@@ -11,94 +11,17 @@ import numpy as np
 import pandas as pd
 
 
-def reshape_arr_for_display(img_arr: np.ndarray) -> tuple[np.ndarray, list[int], int]:
-    """
-    Same reshape logic used in feature extraction:
-    - move smallest axis to axis 0
-    - crop empty borders
-    Returns:
-        reshaped_cropped_array,
-        crop_offsets [min0, min1, min2],
-        min_slice
-    """
-    img_shape = np.array(img_arr.shape)
-    x, y, z = int(img_shape[0]), int(img_shape[1]), int(img_shape[2])
-
-    min_slice = int(np.argmin(img_shape))
-
-    img_shape[0] = img_shape[min_slice]
-    img_shape[min_slice] = x
-    if min_slice == 2:
-        img_shape[1], img_shape[2] = x, y
-
-    new_arr = np.zeros((img_shape[0], img_shape[1], img_shape[2]), dtype=float)
-
-    for i in range(img_shape[0]):
-        if min_slice == 0:
-            new_arr[i, :, :] = img_arr[i, :, :]
-        elif min_slice == 1:
-            new_arr[i, :, :] = img_arr[:, i, :]
-        else:
-            new_arr[i, :, :] = img_arr[:, :, i]
-
-    arr_shape = new_arr.shape
-    min0 = arr_shape[0]
-    min1 = arr_shape[1]
-    min2 = arr_shape[2]
-    max0 = 0
-    max1 = 0
-    max2 = 0
-
-    arr_0 = np.zeros((arr_shape[1], arr_shape[2]))
-    for i in range(arr_shape[0]):
-        min0 = i
-        if new_arr[i, :, :].any() != arr_0.any():
-            break
-    for i in reversed(range(arr_shape[0])):
-        max0 = i
-        if new_arr[i, :, :].any() != arr_0.any():
-            break
-
-    arr_1 = np.zeros((arr_shape[0], arr_shape[2]))
-    for i in range(arr_shape[1]):
-        min1 = i
-        if new_arr[:, i, :].any() != arr_1.any():
-            break
-    for i in reversed(range(arr_shape[1])):
-        max1 = i
-        if new_arr[:, i, :].any() != arr_1.any():
-            break
-
-    arr_2 = np.zeros((arr_shape[0], arr_shape[1]))
-    for i in range(arr_shape[2]):
-        min2 = i
-        if new_arr[:, :, i].any() != arr_2.any():
-            break
-    for i in reversed(range(arr_shape[2])):
-        max2 = i
-        if new_arr[:, :, i].any() != arr_2.any():
-            break
-
-    new_arr = new_arr[min0:max0 + 1, min1:max1 + 1, min2:max2 + 1]
-    return new_arr, [int(min0), int(min1), int(min2)], int(min_slice)
+from vic.feature_extraction import reshape_arr
 
 
-def make_model_folder_name(row: pd.Series) -> str:
-    return (
-        f"{row['sequence']}_{row['shape']}_"
-        f"PR{int(row['primary_rate'])}_SR{int(row['secondary_rate'])}_"
-        f"PW{int(row['power'])}_STEP{int(row['step'])}"
-    )
+def reshape_arr_for_display(img_arr):
+    cropped, offsets = reshape_arr(img_arr)
+    return cropped, offsets, int(np.argmin(img_arr.shape))
 
 
-def ensure_dir(path: Path) -> Path:
+def ensure_dir(path):
     path.mkdir(parents=True, exist_ok=True)
     return path
-
-
-def safe_case_id_from_path(path_str: str) -> str:
-    p = Path(path_str)
-    return p.name.replace(".nii.gz", "").replace(".nii", "")
 
 
 @dataclass
@@ -121,7 +44,9 @@ class SuspiciousVoxelVisualizer:
 
     def _load_csv(self) -> pd.DataFrame:
         if not self.config.suspicious_csv.exists():
-            raise FileNotFoundError(f"Input CSV not found: {self.config.suspicious_csv}")
+            raise FileNotFoundError(
+                f"Input CSV not found: {self.config.suspicious_csv}"
+            )
 
         df = pd.read_csv(self.config.suspicious_csv)
 
@@ -196,10 +121,10 @@ class SuspiciousVoxelVisualizer:
         patches_list.append(
             patches.Circle(
                 (y, x),
-                0.2,
+                0.8,
                 facecolor="yellow",
                 edgecolor="none",
-                alpha=0.4,
+                alpha=0.5,
             )
         )
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+from vic.paths import VICPaths
 
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -48,8 +49,13 @@ def linestyle_for_shape(shape: str) -> str:
     return "-"
 
 
-def marker_size_for_step(step: int, min_size: float = 5.0, max_size: float = 12.0,
-                         step_min: int = 1, step_max: int = 10) -> float:
+def marker_size_for_step(
+    step: int,
+    min_size: float = 5.0,
+    max_size: float = 12.0,
+    step_min: int = 1,
+    step_max: int = 10,
+) -> float:
     if step_max <= step_min:
         return max_size
     frac = (int(step) - step_min) / (step_max - step_min)
@@ -64,14 +70,19 @@ def main() -> None:
     ap.add_argument(
         "--input",
         type=str,
-        default="outputs/tables/cv_single_selected_curve_summary.csv",
+        default=str(
+            VICPaths.from_env().outputs_dir
+            / "tables/cv_single_selected_curve_summary.csv"
+        ),
         help="Input CSV from selected curve summary.",
     )
 
     ap.add_argument(
         "--output",
         type=str,
-        default="outputs/figures/sens_vs_spec_curves.png",
+        default=str(
+            VICPaths.from_env().outputs_dir / "figures/sens_vs_spec_curves.png"
+        ),
         help="Output figure path.",
     )
 
@@ -176,7 +187,7 @@ def main() -> None:
         key=lambda mid: (
             int(model_meta.loc[model_meta["model_id"] == mid, "step"].iloc[0]),
             label_map[mid],
-        )
+        ),
     )
 
     for model_id in ordered_models:
@@ -215,7 +226,7 @@ def main() -> None:
     plt.grid(True, alpha=0.3)
 
     # stricter specificity on left
-    #plt.gca().invert_xaxis()
+    # plt.gca().invert_xaxis()
 
     plt.legend(fontsize=args.legend_fontsize, loc="best")
     plt.tight_layout()

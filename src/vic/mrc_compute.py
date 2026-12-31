@@ -8,7 +8,6 @@ import pandas as pd
 
 from vic.feature_extraction import (
     Feature_Extraction,
-    save_results_to_csv,
     take_csv_file_path,
 )
 
@@ -37,8 +36,12 @@ def find_case_pairs(
         for seq in sequences:
             orig_seq_dir = ordered_dir / cohort / seq
             strip_seq_dir = stripped_dir / cohort / seq
-            if not orig_seq_dir.exists() or not strip_seq_dir.exists():
-                continue
+            if {p.name for p in orig_seq_dir.glob("*.nii*")} != {
+                p.name for p in strip_seq_dir.glob("*.nii*")
+            }:
+                raise ValueError(
+                    f"Missing original or stripped partner in {cohort}/{seq}"
+                )
 
             stripped_map = {p.name: p for p in strip_seq_dir.glob("*.nii*")}
 
@@ -51,155 +54,97 @@ def find_case_pairs(
     return pairs
 
 
-def check_if_case_config_completed(
-    output_folder: Path,
-    original_file_path: Path,
-    original_root: Path,
-    *,
-    roi_shape: str,
-    min_step: int,
-    max_step: int,
-    min_power: int,
-    max_power: int,
-) -> bool:
-    """
-    Check whether this case CSV already contains rows for the requested ROI shape
-    covering the requested step and power ranges.
+def run_grid(
+    pair,
+    original_root,
+    output_folder,
+    cfg,
+    shapes,
+    overwrite=False,
+    primary="all",
+    secondary="all",
+):
+    """Replace one scan atomically. Never append to an older scoring run."""
+    import hashlib
+    import json
+    from itertools import product
+    import numpy as np
+    import nibabel as nib
 
-    This is intentionally conservative for now:
-    - it checks shape
-    - it checks step range
-    - it checks power range
+    path = take_csv_file_path(output_folder, pair.original_path, original_root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    metadata = path.with_suffix(".json")
 
-    Since Step 4 usually runs with primary_rate='all' and secondary_rate='all',
-    shape + step + power coverage is the important part.
-    """
-    csv_file_path = take_csv_file_path(output_folder, original_file_path, original_root)
-    if not csv_file_path.exists():
-        return False
+    def digest(file):
+        return hashlib.sha256(file.read_bytes()).hexdigest()
 
-    try:
-        df = pd.read_csv(csv_file_path)
-    except Exception:
-        return False
-
-    needed_cols = {"shape", "step", "power"}
-    if df.empty or not needed_cols.issubset(df.columns):
-        return False
-
-    sub = df[df["shape"] == roi_shape]
-    if sub.empty:
-        return False
-
-    has_step_range = (sub["step"].min() <= min_step) and (sub["step"].max() >= max_step)
-    has_power_range = (sub["power"].min() <= min_power) and (sub["power"].max() >= max_power)
-
-    return bool(has_step_range and has_power_range)
-
-
-def run_one_case(
-    pair: CasePair,
-    output_folder: Path,
-    original_root: Path,
-    *,
-    roi_shape: str,
-    primary_rate: str | int,
-    secondary_rate: str | int | list[int],
-    min_step: int,
-    max_step: int,
-    min_power: int,
-    max_power: int,
-    all_steps: bool = True,
-    all_powers: bool = True,
-) -> Path:
-    """
-    Runs VIC/MRC feature extraction for one case and appends/saves results to CSV.
-    Returns the CSV path.
-    """
-    fe = Feature_Extraction(
-        stripped=str(pair.stripped_path),
-        original=str(pair.original_path),
-        min_power=min_power,
-        max_power=max_power,
-        power=min_power,
-        min_step=min_step,
-        max_step=max_step,
-        step=min_step,
-        ROI_shape=roi_shape,
-        primary_rate=primary_rate,
-        secondary_rate=secondary_rate,
-        all_powers=all_powers,
-        all_steps=all_steps,
+    signature = dict(
+        scoring=digest(Path(__file__).with_name("feature_extraction.py")),
+        original=digest(pair.original_path),
+        stripped=digest(pair.stripped_path),
+        config=vars(cfg),
+        shapes=shapes,
+        primary=primary,
+        secondary=secondary,
     )
-    fe.calculate_features(calculate_MRC=True)
+    if path.exists() and not overwrite:
+        if metadata.exists() and json.loads(metadata.read_text()) == dict(
+            signature, csv=digest(path)
+        ):
+            return "cached"
+        raise ValueError(
+            f"{path} has different or unknown inputs. Use a new run directory or --overwrite."
+        )
 
-    csv_path = save_results_to_csv(
-        data=fe.MRC_results,
-        output_folder_path=output_folder,
-        original_file_path=pair.original_path,
-        original_file_root_path=original_root,
+    original, stripped = (nib.load(f) for f in (pair.original_path, pair.stripped_path))
+    if (
+        len(original.shape) != 3
+        or original.shape != stripped.shape
+        or not np.allclose(original.affine, stripped.affine, atol=1e-4)
+    ):
+        raise ValueError(f"Expected matching 3D images for {path.name}")
+    frames = []
+    for shape in shapes:
+        fe = Feature_Extraction(
+            stripped=str(pair.stripped_path),
+            original=str(pair.original_path),
+            ROI_shape=shape,
+            min_step=cfg.min_step,
+            max_step=cfg.max_step,
+            min_power=cfg.min_power,
+            max_power=cfg.max_power,
+            all_steps=True,
+            all_powers=True,
+        )
+        fe.calculate_features(calculate_MRC=True, maxima_only=True)
+        frames.append(fe.MRC_results)
+        del fe
+    data = pd.concat(frames, ignore_index=True)
+    primary_ids = range(1, 4) if primary == "all" else [int(primary)]
+    secondary_ids = range(1, 9) if secondary == "all" else [int(secondary)]
+    data = data[
+        data.primary_rate.isin(primary_ids) & data.secondary_rate.isin(secondary_ids)
+    ]
+    expected = set(
+        product(
+            shapes,
+            primary_ids,
+            secondary_ids,
+            range(cfg.min_step, cfg.max_step + 1),
+            range(cfg.min_power, cfg.max_power + 1),
+        )
     )
-    return csv_path
-
-
-def run_batch(
-    pairs: list[CasePair],
-    output_folder: Path,
-    original_root: Path,
-    *,
-    roi_shape: str,
-    primary_rate: str | int,
-    secondary_rate: str | int | list[int],
-    min_step: int,
-    max_step: int,
-    min_power: int,
-    max_power: int,
-    overwrite: bool = False,
-) -> dict[str, int]:
-    """
-    Runs all pairs sequentially (safe + reproducible).
-    Returns counts.
-    """
-    output_folder = Path(output_folder)
-    original_root = Path(original_root)
-    output_folder.mkdir(parents=True, exist_ok=True)
-
-    done = 0
-    skipped = 0
-    failed = 0
-
-    for pair in pairs:
-        try:
-            if (not overwrite) and check_if_case_config_completed(
-                output_folder=output_folder,
-                original_file_path=pair.original_path,
-                original_root=original_root,
-                roi_shape=roi_shape,
-                min_step=min_step,
-                max_step=max_step,
-                min_power=min_power,
-                max_power=max_power,
-            ):
-                skipped += 1
-                continue
-
-            run_one_case(
-                pair,
-                output_folder=output_folder,
-                original_root=original_root,
-                roi_shape=roi_shape,
-                primary_rate=primary_rate,
-                secondary_rate=secondary_rate,
-                min_step=min_step,
-                max_step=max_step,
-                min_power=min_power,
-                max_power=max_power,
-                all_steps=True,
-                all_powers=True,
-            )
-            done += 1
-        except Exception as e:
-            failed += 1
-            print(f"Failed: {pair.original_path} | {e}")
-
-    return {"done": done, "skipped": skipped, "failed": failed}
+    actual = set(data.drop(columns="MRC_value").itertuples(index=False, name=None))
+    if (
+        actual != expected
+        or len(data) != len(expected)
+        or not np.isfinite(data.MRC_value).all()
+    ):
+        raise ValueError(
+            f"Incomplete or undefined grid for {path.name}. Check image and ROI sizes."
+        )
+    tmp = path.with_suffix(".tmp")
+    data.to_csv(tmp, index=False)
+    tmp.replace(path)
+    metadata.write_text(json.dumps(dict(signature, csv=digest(path)), indent=2))
+    return "computed"

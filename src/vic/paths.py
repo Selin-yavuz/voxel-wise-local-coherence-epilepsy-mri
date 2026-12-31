@@ -17,6 +17,7 @@ def find_project_root(start: Path | None = None) -> Path:
 @dataclass(frozen=True)
 class VICPaths:
     """Centralized filesystem paths for the VIC project."""
+
     root: Path
 
     @classmethod
@@ -25,11 +26,11 @@ class VICPaths:
 
     @property
     def data_dir(self) -> Path:
-        return Path(os.environ.get("VIC_DATA_DIR", self.root / "data"))
+        return self.resolve_repo_path(os.environ.get("VIC_DATA_DIR", "data"))
 
     @property
     def outputs_dir(self) -> Path:
-        return Path(os.environ.get("VIC_OUTPUTS_DIR", self.root / "outputs"))
+        return self.resolve_repo_path(os.environ.get("VIC_OUTPUTS_DIR", "outputs"))
 
     @property
     def dicom_dir(self) -> Path:

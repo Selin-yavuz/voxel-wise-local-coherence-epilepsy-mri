@@ -11,4 +11,3 @@ def test_load_default_config() -> None:
     assert "t1_tra" in cfg.sequences
     assert cfg.min_step <= cfg.max_step
     assert cfg.min_power <= cfg.max_power
-

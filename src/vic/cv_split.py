@@ -24,21 +24,14 @@ def make_case_labels(df_match: pd.DataFrame) -> pd.DataFrame:
     """
     df = df_match[["cohort", "case_id"]].drop_duplicates().copy()
 
-    def label_from_case_id(cid: str) -> int:
-        cid = str(cid)
-        if cid.startswith("P"):
-            return 1
-        if cid.startswith("C"):
-            return 0
-        # fallback: use cohort
-        return 1 if str(df_match.loc[df_match["case_id"] == cid, "cohort"].iloc[0]).lower().startswith("p") else 0
-
-    df["label"] = df["case_id"].apply(label_from_case_id)
+    df["label"] = df["cohort"].map({"patients": 1, "controls": 0})
     df = df.sort_values(["label", "case_id"]).reset_index(drop=True)
     return df
 
 
-def add_stratified_folds(df_labels: pd.DataFrame, n_splits: int, seed: int) -> pd.DataFrame:
+def add_stratified_folds(
+    df_labels: pd.DataFrame, n_splits: int, seed: int
+) -> pd.DataFrame:
     """
     Adds fold column using StratifiedKFold on label.
     """
@@ -63,4 +56,3 @@ def save_labels_cv(df: pd.DataFrame, out_path: Path) -> Path:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     df.to_excel(out_path, index=False)
     return out_path
-

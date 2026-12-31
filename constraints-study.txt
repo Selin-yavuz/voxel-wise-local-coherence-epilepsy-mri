@@ -1,0 +1,13 @@
+# Direct dependencies recorded in the Python 3.12.7 analysis environment
+numpy==1.26.4
+pandas==2.2.2
+scipy==1.13.1
+scikit-learn==1.5.1
+nibabel==5.3.2
+tables==3.10.1
+matplotlib==3.9.2
+openpyxl==3.1.5
+PyYAML==6.0.1
+dicom2nifti==2.5.0
+pydicom==3.0.1
+pytest==7.4.4

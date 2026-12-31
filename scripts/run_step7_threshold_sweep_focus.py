@@ -32,7 +32,9 @@ def model_id_from_parts(
     step: int,
     power: int,
 ) -> str:
-    return f"{sequence}|{shape}|PR{primary_rate}|SR{secondary_rate}|STEP{step}|PW{power}"
+    return (
+        f"{sequence}|{shape}|PR{primary_rate}|SR{secondary_rate}|STEP{step}|PW{power}"
+    )
 
 
 def compute_metrics(y_true: np.ndarray, scores: np.ndarray, threshold: float) -> dict:
@@ -82,7 +84,7 @@ class FocusThresholdSweep:
         return df
 
     def load_top10_data(self) -> pd.DataFrame:
-        top10_path = self.paths.resolve_existing_output_or_repo_path(self.config.top10_input)
+        top10_path = (self.paths.resolve_output_path(self.config.top10_input)).resolve()
         if not top10_path.exists():
             raise FileNotFoundError(f"Top10 file not found: {top10_path}")
 
@@ -106,12 +108,12 @@ class FocusThresholdSweep:
         cfg = self.config
 
         mask = (
-            (df["sequence"] == cfg.sequence) &
-            (df["shape"] == cfg.shape) &
-            (df["primary_rate"] == cfg.primary_rate) &
-            (df["secondary_rate"] == cfg.secondary_rate) &
-            (df["power"] == cfg.power) &
-            (df["step"].isin(cfg.steps))
+            (df["sequence"] == cfg.sequence)
+            & (df["shape"] == cfg.shape)
+            & (df["primary_rate"] == cfg.primary_rate)
+            & (df["secondary_rate"] == cfg.secondary_rate)
+            & (df["power"] == cfg.power)
+            & (df["step"].isin(cfg.steps))
         )
 
         out = df.loc[mask].copy()
@@ -150,12 +152,12 @@ class FocusThresholdSweep:
         cfg = self.config
 
         mask = (
-            (df_top["sequence"] == cfg.sequence) &
-            (df_top["shape"] == cfg.shape) &
-            (df_top["primary_rate"] == cfg.primary_rate) &
-            (df_top["secondary_rate"] == cfg.secondary_rate) &
-            (df_top["power"] == cfg.power) &
-            (df_top["step"].isin(cfg.steps))
+            (df_top["sequence"] == cfg.sequence)
+            & (df_top["shape"] == cfg.shape)
+            & (df_top["primary_rate"] == cfg.primary_rate)
+            & (df_top["secondary_rate"] == cfg.secondary_rate)
+            & (df_top["power"] == cfg.power)
+            & (df_top["step"].isin(cfg.steps))
         )
 
         out = df_top.loc[mask].copy()
@@ -177,7 +179,9 @@ class FocusThresholdSweep:
             )
 
         if out["thr_star_mean"].isna().any():
-            bad_steps = out.loc[out["thr_star_mean"].isna(), "step"].astype(int).tolist()
+            bad_steps = (
+                out.loc[out["thr_star_mean"].isna(), "step"].astype(int).tolist()
+            )
             raise ValueError(f"thr_star_mean contains NaN for step(s): {bad_steps}")
 
         return out.sort_values("step").reset_index(drop=True)
@@ -447,9 +451,9 @@ def main() -> None:
     ap.add_argument("--sequence", type=str, default="t1_tra")
     ap.add_argument("--shape", type=str, default="circle")
     ap.add_argument("--primary-rate", type=int, default=3)
-    ap.add_argument("--secondary-rate", type=int, default=7)
-    ap.add_argument("--power", type=int, default=1)
-    ap.add_argument("--steps", nargs="+", type=int, default=[3, 4, 5])
+    ap.add_argument("--secondary-rate", type=int, default=3)
+    ap.add_argument("--power", type=int, default=2)
+    ap.add_argument("--steps", nargs="+", type=int, default=[1])
     ap.add_argument("--n-thresholds", type=int, default=20)
     ap.add_argument(
         "--top10-input",
@@ -487,7 +491,7 @@ def main() -> None:
     df_folds, df_summary, df_meta = runner.run()
 
     paths = VICPaths.from_env()
-    out_prefix = paths.resolve_output_path(args.out_prefix)
+    out_prefix = (paths.resolve_output_path(args.out_prefix)).resolve()
     out_prefix.parent.mkdir(parents=True, exist_ok=True)
 
     folds_path = Path(f"{out_prefix}_fold_level.csv")

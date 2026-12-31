@@ -4,7 +4,9 @@ from pathlib import Path
 import pandas as pd
 
 
-def build_case_index(ordered_dir: Path, stripped_dir: Path | None = None) -> pd.DataFrame:
+def build_case_index(
+    ordered_dir: Path, stripped_dir: Path | None = None
+) -> pd.DataFrame:
     rows = []
     ordered_dir = Path(ordered_dir)
     stripped_dir = Path(stripped_dir) if stripped_dir is not None else None
@@ -41,4 +43,3 @@ def save_case_index(df: pd.DataFrame, out_path: Path) -> Path:
     else:
         df.to_csv(out_path, index=False)
     return out_path
-

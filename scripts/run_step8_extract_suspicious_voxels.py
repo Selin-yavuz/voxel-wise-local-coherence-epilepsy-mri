@@ -11,88 +11,15 @@ import pandas as pd
 from vic.paths import VICPaths
 from vic.config import load_config
 from vic.mrc_compute import find_case_pairs
-from vic.feature_extraction import Feature_Extraction, rescale
-
-
-def reshape_arr_with_meta(img_arr: np.ndarray) -> tuple[np.ndarray, list[int], int]:
-    """
-    Same logic as vic.feature_extraction.reshape_arr(), but also returns min_slice
-    so coordinates can be mapped back to original image index space.
-    """
-    img_shape = np.array(img_arr.shape)
-    x, y, z = int(img_shape[0]), int(img_shape[1]), int(img_shape[2])
-
-    min_slice = int(np.argmin(img_shape))
-
-    img_shape[0] = img_shape[min_slice]
-    img_shape[min_slice] = x
-    if min_slice == 2:
-        img_shape[1], img_shape[2] = x, y
-
-    new_arr = np.zeros((img_shape[0], img_shape[1], img_shape[2]), dtype=float)
-
-    for i in range(img_shape[0]):
-        if min_slice == 0:
-            new_arr[i, :, :] = img_arr[i, :, :]
-        elif min_slice == 1:
-            new_arr[i, :, :] = img_arr[:, i, :]
-        else:
-            new_arr[i, :, :] = img_arr[:, :, i]
-
-    arr_shape = new_arr.shape
-    min0 = arr_shape[0]
-    min1 = arr_shape[1]
-    min2 = arr_shape[2]
-    max0 = 0
-    max1 = 0
-    max2 = 0
-
-    arr_0 = np.zeros((arr_shape[1], arr_shape[2]))
-    for i in range(arr_shape[0]):
-        min0 = i
-        if new_arr[i, :, :].any() != arr_0.any():
-            break
-    for i in reversed(range(arr_shape[0])):
-        max0 = i
-        if new_arr[i, :, :].any() != arr_0.any():
-            break
-
-    arr_1 = np.zeros((arr_shape[0], arr_shape[2]))
-    for i in range(arr_shape[1]):
-        min1 = i
-        if new_arr[:, i, :].any() != arr_1.any():
-            break
-    for i in reversed(range(arr_shape[1])):
-        max1 = i
-        if new_arr[:, i, :].any() != arr_1.any():
-            break
-
-    arr_2 = np.zeros((arr_shape[0], arr_shape[1]))
-    for i in range(arr_shape[2]):
-        min2 = i
-        if new_arr[:, :, i].any() != arr_2.any():
-            break
-    for i in reversed(range(arr_shape[2])):
-        max2 = i
-        if new_arr[:, :, i].any() != arr_2.any():
-            break
-
-    new_arr = new_arr[min0:max0 + 1, min1:max1 + 1, min2:max2 + 1]
-    return new_arr, [int(min0), int(min1), int(min2)], int(min_slice)
+from vic.feature_extraction import Feature_Extraction
 
 
 class FeatureExtractionWithCoords(Feature_Extraction):
-    """
-    Extends Feature_Extraction so we can preserve axis/cropping metadata and
-    map suspicious voxel coordinates back to original image index space.
-    """
+    """Retain the slice axis and crop offsets for native coordinates."""
 
-    def preprocessing_data(self) -> np.ndarray:
-        data, self.eliminated_coordinates_number, self.min_slice = reshape_arr_with_meta(self.strp_data)
-        data = rescale(data)
-        data[data == 0] = np.nan
-        del self.org_data, self.strp_data
-        return data
+    def preprocessing_data(self):
+        self.min_slice = int(np.argmin(self.strp_data.shape))
+        return super().preprocessing_data()
 
     def processed_to_original_indices(
         self,
@@ -155,12 +82,12 @@ def parse_thresholds_from_significant_csv(
         raise ValueError(f"Missing required columns in significant CSV: {missing}")
 
     sub = df[
-        (df["sequence"] == sequence) &
-        (df["shape"] == shape) &
-        (df["primary_rate"].astype(int) == int(primary_rate)) &
-        (df["secondary_rate"].astype(int) == int(secondary_rate)) &
-        (df["power"].astype(int) == int(power)) &
-        (df["step"].astype(int).isin([int(s) for s in steps]))
+        (df["sequence"] == sequence)
+        & (df["shape"] == shape)
+        & (df["primary_rate"].astype(int) == int(primary_rate))
+        & (df["secondary_rate"].astype(int) == int(secondary_rate))
+        & (df["power"].astype(int) == int(power))
+        & (df["step"].astype(int).isin([int(s) for s in steps]))
     ].copy()
 
     if sub.empty:
@@ -173,14 +100,13 @@ def parse_thresholds_from_significant_csv(
     if missing_steps:
         raise ValueError(f"Threshold rows missing for steps: {missing_steps}")
 
+    if sub.step.duplicated().any():
+        raise ValueError("Multiple thresholds for a single step")
     if sub["thr_star_mean"].isna().any():
         bad_steps = sub.loc[sub["thr_star_mean"].isna(), "step"].astype(int).tolist()
         raise ValueError(f"thr_star_mean contains NaN for steps: {bad_steps}")
 
-    return {
-        int(r["step"]): float(r["thr_star_mean"])
-        for _, r in sub.iterrows()
-    }
+    return {int(r["step"]): float(r["thr_star_mean"]) for _, r in sub.iterrows()}
 
 
 def extract_case_suspicious_voxels(
@@ -310,15 +236,15 @@ def summarize_case_counts(df_voxels: pd.DataFrame) -> pd.DataFrame:
 
 def main() -> None:
     ap = argparse.ArgumentParser(
-        description="Extract all suspicious voxels above per-step thresholds from cv_single_significant.csv."
+        description="Extract all candidates meeting or exceeding per-step thresholds from cv_single_significant.csv."
     )
     ap.add_argument("--config", type=str, default="config/default.yaml")
     ap.add_argument("--sequence", type=str, default="t1_tra")
     ap.add_argument("--shape", type=str, default="circle")
     ap.add_argument("--primary-rate", type=int, default=3)
-    ap.add_argument("--secondary-rate", type=int, default=7)
-    ap.add_argument("--power", type=int, default=1)
-    ap.add_argument("--steps", nargs="+", type=int, default=[3, 4, 5])
+    ap.add_argument("--secondary-rate", type=int, default=3)
+    ap.add_argument("--power", type=int, default=2)
+    ap.add_argument("--steps", nargs="+", type=int, default=[1])
 
     ap.add_argument(
         "--significant-csv",
@@ -340,7 +266,9 @@ def main() -> None:
 
     steps = [int(s) for s in args.steps]
 
-    significant_csv = paths.resolve_existing_output_or_repo_path(args.significant_csv)
+    significant_csv = Path(args.significant_csv).expanduser()
+    if not significant_csv.is_absolute():
+        significant_csv = (paths.resolve_output_path(significant_csv)).resolve()
 
     threshold_map = parse_thresholds_from_significant_csv(
         significant_csv=significant_csv,
@@ -419,7 +347,9 @@ def main() -> None:
 
     df_case_summary = summarize_case_counts(df_voxels)
 
-    out_prefix = paths.resolve_output_path(args.out_prefix)
+    out_prefix = Path(args.out_prefix).expanduser()
+    if not out_prefix.is_absolute():
+        out_prefix = (paths.resolve_output_path(out_prefix)).resolve()
     out_prefix.parent.mkdir(parents=True, exist_ok=True)
 
     voxels_path = Path(f"{out_prefix}_all_voxels.csv")
